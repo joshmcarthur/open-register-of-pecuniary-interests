@@ -68,11 +68,10 @@ namespace :political_entities do
       exit 1
     end
 
-    entity = PoliticalEntity.find_by(name: entity_name)
-    unless entity
-      puts "Political entity '#{entity_name}' not found"
-      exit 1
-    end
+    entities = PoliticalEntity.where(name: entity_name).to_a
+    abort("Political entity '#{entity_name}' not found") if entities.empty?
+    abort("Several people are called '#{entity_name}'") if entities.many?
+    entity = entities.first
 
     puts "Fetching profile image for: #{entity.name}"
     service = WikimediaImageService.new(entity.name)

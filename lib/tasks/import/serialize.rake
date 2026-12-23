@@ -1,12 +1,12 @@
-# lib/tasks/import.rake
+# lib/tasks/import/serialize.rake
 require "combine_pdf"
 require "json"
 
 namespace :import do
   desc "Import MPs financial interests using RubyLLM with PDF processing"
-  task :serialize, [ :pdf_file ] => :environment do |t, args|
+  task :serialize, [ :pdf_file, :output_file ] => :environment do |t, args|
     unless args[:pdf_file]
-      puts "Usage: rake import:source[path/to/pdf.pdf]"
+      puts "Usage: rake import:serialize[path/to/pdf.pdf]"
       exit 1
     end
 
@@ -14,10 +14,9 @@ namespace :import do
     delay = ENV.fetch("DELAY", "0").to_i
     pdf_file = args[:pdf_file]
     output_file_path = args[:output_file] || File.basename(pdf_file, File.extname(pdf_file)) + ".jsonl"
-    File.unlink(output_file_path) if File.exist?(output_file_path) && !keep
-    output_file = File.open(output_file_path, "a")
-    lookup_file = File.basename(pdf_file, File.extname(pdf_file)) + "_lookup.json"
-    temp_dir = "tmp/mp_pages"
+    lookup_file = output_file_path.delete_suffix(".jsonl") + "_lookup.json"
+    # One per register, so that KEEP=true never reads another register's people
+    temp_dir = File.join("tmp/mp_pages", File.basename(pdf_file, File.extname(pdf_file)))
 
     unless File.exist?(pdf_file)
       puts "File not found: #{pdf_file}"
@@ -29,7 +28,8 @@ namespace :import do
 
     # puts "Step 1: Creating name-to-page lookup table using RubyLLM..."
     unless File.exist?(lookup_file)
-      lookup_table = create_lookup_table(pdf_file) unless File.exist?(lookup_file)
+      lookup_table = create_lookup_table(pdf_file)
+      abort("Could not build the lookup table") if lookup_table.blank?
       File.write(lookup_file, JSON.pretty_generate(lookup_table))
     end
 
@@ -37,10 +37,16 @@ namespace :import do
     puts "Lookup table saved to: #{lookup_file}"
 
     puts "Step 2: Processing individual MPs using RubyLLM..."
-    all = process_individuals(pdf_file, lookup_table, temp_dir, keep) do |individual_data|
-      output_file.puts(JSON.generate(individual_data))
-      sleep delay
+    # Always rewritten in full: with KEEP=true, finished people are read back from temp_dir
+    all = File.open(output_file_path, "w") do |output_file|
+      process_individuals(pdf_file, lookup_table, temp_dir, keep) do |individual_data|
+        output_file.puts(JSON.generate(individual_data))
+        sleep delay
+      end
     end
+
+    failed = lookup_table.size - all.size
+    abort("#{failed} of #{lookup_table.size} people failed. Run again with KEEP=true to retry only those") if failed.positive?
 
     puts "Done — processed #{all.size} entries -> #{output_file_path}"
 
@@ -54,9 +60,16 @@ namespace :import do
     @lookup_table_schema ||= {
       type: "object",
       properties: {
-        name: { type: "string" },
-        page_numbers: { type: "array", items: { type: "number" } }
-      }
+        individuals: { type: "array", items: {
+          type: "object",
+          properties: {
+            name: { type: "string" },
+            page_numbers: { type: "array", items: { type: "integer" } }
+          },
+          required: [ "name", "page_numbers" ]
+        } }
+      },
+      required: [ "individuals" ]
     }
   end
 
@@ -71,23 +84,28 @@ namespace :import do
         sections: { type: "array", items: {
           type: "object",
           properties: {
-            id: { type: "number" },
-            label: { type: "string" },
+            key: { type: "string", enum: register_categories.map(&:key) },
             items: { type: "array", items: { type: "string" } }
-          }
+          },
+          required: [ "key", "items" ]
         } }
-      }
+      },
+      required: [ "name", "sections" ]
     }
+  end
+
+  def register_categories
+    @register_categories ||= RegisterImport::CategoryResolver.new.canonical
   end
 
   def create_lookup_table(pdf_file)
     prompt = <<~PROMPT
       I have a register of pecuniary interests PDF document.
-      I need you to analyze the document structure and create a JSON lookup table mapping each individual's name to the page numbers where their information appears.
+      I need you to analyze the document structure and list each individual with the page numbers where their information appears.
 
-      Based on the document overview, please return a JSON object where:
-      - Keys are the full names of individuals (as they appear in the document)
-      - Values are arrays of page numbers where that MP's information appears
+      Return a JSON object with an "individuals" array. Each element has:
+      - name: the full name of the individual, as it appears in the document
+      - page_numbers: every page of the PDF where that individual's information appears, counting the first page as 1
 
       Look for patterns like:
       - "Name (Location, Party, Electorate)" at the start of entries
@@ -99,7 +117,9 @@ namespace :import do
     PROMPT
 
     response = RubyLLM.chat.with_schema(lookup_table_schema).ask(prompt, with: pdf_file)
-    parse_json_response(response.content)
+    parse_json_response(response.content).to_h.fetch("individuals", []).to_h do |individual|
+      [ individual["name"], individual["page_numbers"] ]
+    end
   rescue JSON::ParserError => e
     puts "Error parsing lookup table response: #{e.message}"
     puts "Raw response: #{response.content}"
@@ -135,7 +155,10 @@ namespace :import do
 
       # Use RubyLLM to extract structured data from the PDF
       individual_data = extract_individual_data_from_pdf(name, individual_pdf_path)
-      puts "Individual data: #{individual_data}"
+      if individual_data.blank?
+        puts "No data extracted for #{name}"
+        next
+      end
       individual_data["source_file"] = pdf_file
       individual_data["source_page_numbers"] = page_numbers
 
@@ -188,22 +211,20 @@ namespace :import do
       - party: Their political party
       - role: Their role in the organisation, when available
       - electorate: Their electorate or "List" if they're a list MP
-      - sections: An object containing their financial interests organized by category
+      - sections: An array of their financial interests, one element per category
 
-      The categories are:
-      #{InterestCategory.all.map { |category| "#{category.id}.#{category.key}: #{category.label}" }.join("\n")}
+      The category keys and their headings are:
+      #{register_categories.map { |category| "#{category.key}: #{category.label}" }.join("\n")}
 
-      For each category, include the category number, category label, and an array of items/descriptions. If a category has no entries, include an empty array.
+      For each category that has entries, include its key and an array of items. Leave out categories with no entries.
       For example:
-      {
-        "company_directorships_and_controlling_interests": {
-          "id": 1,
-          "items": [ "Company 1", "Company 2" ]
-        }
-      }
+      [
+        { "key": "company_directorships_and_controlling_interests", "items": [ "Company 1", "Company 2" ] }
+      ]
 
-      The financial interests may not always be specified using the listed categories. Attempt to normalise the category
-      to the closest matching category, only adding a new category if it's not a close match.
+      The document may word a heading differently. Use the key whose heading is the closest match. Ignore heading numbers.
+      Copy each item exactly as it is worded in the document. Join an item that wraps over several lines into one.
+      Do not summarise, correct or add anything, and leave out page headers, page numbers and footnotes.
 
 
       Individual Name: #{name}
