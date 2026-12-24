@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_24_000000) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_24_010000) do
   create_table "active_storage_attachments", force: :cascade do |t|
     t.string "name", null: false
     t.string "record_type", null: false
@@ -76,6 +76,8 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_24_000000) do
     t.text "description"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.string "register_url"
+    t.text "register_notes"
     t.string "slug", null: false
     t.index ["slug"], name: "index_jurisdictions_on_slug", unique: true
   end
@@ -136,6 +138,36 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_24_000000) do
     t.datetime "updated_at", null: false
     t.index ["jurisdiction_id"], name: "index_political_entity_jurisdictions_on_jurisdiction_id"
     t.index ["political_entity_id"], name: "index_political_entity_jurisdictions_on_political_entity_id"
+  end
+
+  create_table "register_draft_documents", force: :cascade do |t|
+    t.integer "register_draft_id", null: false
+    t.string "label", null: false
+    t.string "kind", null: false
+    t.string "url"
+    t.string "checksum", null: false
+    t.json "readings", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["register_draft_id", "label"], name: "index_register_draft_documents_on_register_draft_id_and_label", unique: true
+    t.index ["register_draft_id"], name: "index_register_draft_documents_on_register_draft_id"
+  end
+
+  create_table "register_drafts", force: :cascade do |t|
+    t.integer "jurisdiction_id", null: false
+    t.string "name", null: false
+    t.date "as_at", null: false
+    t.string "page_url"
+    t.string "role", null: false
+    t.string "status", default: "draft", null: false
+    t.json "entries", null: false
+    t.json "decisions", null: false
+    t.text "notes"
+    t.text "last_error"
+    t.datetime "published_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["jurisdiction_id"], name: "index_register_drafts_on_jurisdiction_id"
   end
 
   create_table "solid_cable_messages", force: :cascade do |t|
@@ -287,6 +319,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_24_000000) do
     t.text "description"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.date "as_at"
     t.index ["name"], name: "index_sources_on_name", unique: true
   end
 
@@ -313,6 +346,8 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_24_000000) do
   add_foreign_key "messages", "tool_calls"
   add_foreign_key "political_entity_jurisdictions", "jurisdictions"
   add_foreign_key "political_entity_jurisdictions", "political_entities"
+  add_foreign_key "register_draft_documents", "register_drafts"
+  add_foreign_key "register_drafts", "jurisdictions"
   add_foreign_key "solid_queue_blocked_executions", "solid_queue_jobs", column: "job_id", on_delete: :cascade
   add_foreign_key "solid_queue_claimed_executions", "solid_queue_jobs", column: "job_id", on_delete: :cascade
   add_foreign_key "solid_queue_failed_executions", "solid_queue_jobs", column: "job_id", on_delete: :cascade

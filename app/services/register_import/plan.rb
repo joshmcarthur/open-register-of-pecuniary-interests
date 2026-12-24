@@ -5,17 +5,24 @@ module RegisterImport
     class Blocked < StandardError; end
 
     Entry = Struct.new(:record, :entity, :membership, :detail_changes, :added, :unchanged, :gone,
-      :to_create, :compared_with, keyword_init: true) do
+      :to_create, :to_keep, :to_remove, :compared_with, keyword_init: true) do
       def new_person? = entity.nil?
       def new_membership? = membership.nil?
     end
 
-    attr_reader :entries, :problems, :missing, :source_name, :source_year, :jurisdiction
+    attr_reader :entries, :problems, :undecided, :missing, :source_name, :source_year, :jurisdiction
 
     # decisions: how to treat a name that is already used by someone in another
     # jurisdiction, or by several people. { "Jane Smith" => 12 } links to that
     # PoliticalEntity id. { "Jane Smith" => "new" } creates a separate person.
-    def initialize(lines:, jurisdiction:, source_name:, source_year:, role:, source_url: nil, decisions: {}, files_roots: [])
+    #
+    # records: used instead of lines when the entries are already parsed.
+    #
+    # documents: { label => { file: attachable, url: address, kind: DocumentReader kind } }. When given, this is a draft with
+    # known source files, and a register for the same year is treated as a newer
+    # version: each person in it has that year's interests replaced.
+    def initialize(jurisdiction:, source_name:, source_year:, role:, lines: [], records: nil, source_url: nil, as_at: nil,
+      decisions: {}, files_roots: [], documents: nil)
       @jurisdiction = jurisdiction
       @source_name = source_name
       @source_year = Integer(source_year)
@@ -23,11 +30,14 @@ module RegisterImport
       @source_url = source_url
       @decisions = decisions.transform_keys { |name| NameKey.for(name) }
       @files_roots = files_roots
+      @documents = documents
+      @as_at = as_at
       @problems = []
+      @undecided = []
       @people = PoliticalEntity.includes(:political_entity_jurisdictions).group_by { |person| NameKey.for(person.name) }
 
       check_source_year
-      records = parse(lines)
+      records = check(records || parse(lines))
       @entries = records.filter_map { |record| build_entry(record) }
       check_shared_people
       @missing = find_missing
@@ -60,7 +70,7 @@ module RegisterImport
 
     def parse(lines)
       resolver = CategoryResolver.new
-      records = lines.each_with_index.filter_map do |line, index|
+      lines.each_with_index.filter_map do |line, index|
         next if line.blank?
 
         data = JSON.parse(line)
@@ -73,9 +83,11 @@ module RegisterImport
         problems << "line #{index + 1}: not valid JSON"
         nil
       end
+    end
 
+    def check(records)
       records.each { |record| problems.concat(record.problems) }
-      records.select!(&:name)
+      records = records.select(&:name)
       records.group_by { |record| NameKey.for(record.name) }.each_value do |group|
         problems << "#{group.first.name}: appears #{group.size} times in the file" if group.many?
       end
@@ -96,12 +108,14 @@ module RegisterImport
 
       membership = entity && membership_for(entity)
       existing = membership ? membership.interests.includes(:interest_category, :source).to_a : []
-      previous_year = existing.map { |interest| interest.source.year }.select { |year| year < source_year }.max
+      this_year = @documents ? existing.select { |interest| interest.source.year == source_year } : []
+      previous_year = this_year.any? ? source_year : existing.map { |interest| interest.source.year }.select { |year| year < source_year }.max
       previous = existing.select { |interest| interest.source.year == previous_year }
       own_sources = source_names_for(record)
       already_imported = existing.select { |interest| own_sources.include?(interest.source.name) }.to_set { |interest| key_for(interest) }
       previous_keys = previous.to_set { |interest| key_for(interest) }
       current_keys = record.declarations.to_set(&:comparison_key)
+      to_keep = this_year.group_by { |interest| key_for(interest) }.slice(*current_keys).transform_values(&:first)
 
       Entry.new(
         record: record,
@@ -111,7 +125,9 @@ module RegisterImport
         added: record.declarations.reject { |declaration| previous_keys.include?(declaration.comparison_key) },
         unchanged: record.declarations.select { |declaration| previous_keys.include?(declaration.comparison_key) },
         gone: previous.reject { |interest| current_keys.include?(key_for(interest)) },
-        to_create: record.declarations.reject { |declaration| already_imported.include?(declaration.comparison_key) },
+        to_create: record.declarations.reject { |declaration| to_keep.key?(declaration.comparison_key) || already_imported.include?(declaration.comparison_key) },
+        to_keep: to_keep,
+        to_remove: this_year - to_keep.values,
         compared_with: previous_year
       )
     end
@@ -130,6 +146,7 @@ module RegisterImport
 
       options = candidates.map { |person| "##{person.id} #{person.name} (#{places(person)})" }.join(", ")
       problems << "#{record.name}: could be #{options}. Decide with an id or \"new\""
+      undecided << { name: record.name, problem: problems.last, candidates: candidates.map { |person| { id: person.id, name: person.name, places: places(person) } } }
       :undecided
     end
 
@@ -187,6 +204,7 @@ module RegisterImport
 
     def apply_entry(entry)
       record = entry.record
+      wording = record.declarations.index_by(&:comparison_key)
       entity = entry.entity || PoliticalEntity.create!(name: record.name)
       membership = entry.membership || PoliticalEntityJurisdiction.create!(
         political_entity: entity,
@@ -197,15 +215,28 @@ module RegisterImport
       )
       membership.update!(entry.detail_changes.transform_values(&:last)) if entry.detail_changes.any?
 
-      source = find_or_create_source(record)
+      source = @documents ? document_source(record) : find_or_create_source(record)
+      entry.to_remove.each(&:destroy!)
+      entry.to_keep.each { |key, interest| interest.update!(source: source, source_page_numbers: wording[key].pages) }
       entry.to_create.each do |declaration|
         Interest.create!(
           description: declaration.description,
           interest_category: declaration.category,
           political_entity_jurisdiction: membership,
           source: source,
-          source_page_numbers: record.source_page_numbers
+          source_page_numbers: declaration.pages
         )
+      end
+    end
+
+    # One source per document, always with its file attached.
+    def document_source(record)
+      name = @documents.one? ? source_name : "#{source_name} - #{record.source_file}"
+      Source.find_or_create_by!(name: name, year: source_year) do |source|
+        source.as_at = @as_at
+        document = @documents.fetch(record.source_file)
+        source.metadata = { "url" => document[:url], "page_url" => @source_url, "kind" => document[:kind] }.compact
+        source.file.attach(document[:file]) if document[:file]
       end
     end
 

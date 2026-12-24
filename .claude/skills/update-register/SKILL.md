@@ -1,117 +1,100 @@
 ---
 name: update-register
-description: Find newly published registers of pecuniary interests (Parliament or a council), extract them, check them against the source, and import them into ORPI after approval. Use when asked to update, refresh, check or backfill the register, or to add a council.
+description: Find a council's or Parliament's latest register of pecuniary interests, read it whatever its layout, and prepare it as a draft in ORPI for a person to review and publish. Use when asked to update, check, add or backfill a register.
 ---
 
-# Update the register
+# Update a register
 
-Brings one register at a time into the Open Register of Pecuniary Interests (ORPI): find, extract, check, plan, get approval, import.
+You prepare drafts through the `orpi` MCP server. A person reviews and publishes them. If the `orpi` tools aren't available, say so and point to "Keeping registers up to date" in the README.
 
-These are statements about real, named people. Two rules follow from that:
+These are statements about real, named people, so three rules matter more than speed:
 
-- **Copy, never reword.** Interests are stored as declared. Don't fix spelling, expand names, merge items or fill gaps.
-- **Import only what the person has approved.** They approve a specific plan. If the file or decisions change afterwards, show them the new plan.
+- **Copy the wording.** Don't fix spelling, expand names, shorten or summarise.
+- **Every interest needs its source,** and the page or sheet where there is one. If you can't point to it, leave it out and say so.
+- **Never guess who someone is.** The reviewer decides that.
 
-Run everything from the repo root. Files you make go in `tmp/`, which git ignores.
+## 1. Find the document
 
-## 1. See what's already there
+Call `list_jurisdictions`. It shows what we already have, where it was found last time and any notes on the layout.
 
-```bash
-bin/rails runner 'Source.order(:year, :name).each { |s| puts [ s.year, s.name, s.interests.count, s.metadata&.dig("url") ].join(" | ") }'
-```
+Start from the saved address. Otherwise search for `<council> register of pecuniary interests elected members`, and only use the council's own site.
 
-Say which database this is: development, or a copy of production. Never point this at production without being asked to.
+Check that you have the right one:
 
-## 2. Find what's new
+- **The statutory register**, not something similar. Some councils also publish a separate list of conflicts or personal interests. The right one usually mentions the Local Government Act 2002, section 54A, or "summary of pecuniary interests".
+- **The newest version.** Many councils update theirs during the year. Look for "updated" or "as at" dates in the document, not only on the web page.
+- **All of it.** Some publish one page or file per person, or put community boards in a separate file.
 
-**Parliament**
+For Parliament: https://www.parliament.nz/en/mps-and-electorates/members-financial-interests/
 
-- Current register: https://www.parliament.nz/en/mps-and-electorates/members-financial-interests/
-- Older registers, amendments, and returns from new MPs: https://www.parliament.nz/en/mps-and-electorates/members-financial-interests/mps-financial-interests/
+If what we have is already current, say so and stop.
 
-The annual register usually comes out in May, with interests as at 31 January. New MPs' initial returns are published separately, so look for those after an election or by-election.
+## 2. Choose how to read it
 
-**Councils**
+Look at the source before you decide. Councils use all of these, and some change from year to year, so treat the saved notes as a starting point.
 
-The Local Government Act 2002 (section 54A onwards) makes each council keep a register and publish a summary. Search for `<council> register of pecuniary interests elected members`, and use the council's own site. The councils we track are in `db/seeds/jurisdictions.yml`.
+| What the council has | What to do |
+|---|---|
+| A web page with the register on it | Add the page itself. Read it with `read_pages` |
+| A web page where the text only appears after it loads, or that blocks downloads | Open it in a browser, expand every section, save it as a PDF or HTML file, and upload that |
+| A PDF with text | Add it. Read it with `read_pages` |
+| A PDF whose table comes out jumbled | Add it. Use `view_page` to see which column each item is in, and copy the wording from `read_pages` |
+| A scan, or handwriting | Add it. Read each page with `view_page` |
+| One page or file per person | Add each one, labelled with the person's name |
+| An Excel, CSV or Word file | Add it. Read it with `read_pages`. Hidden sheets are marked: don't use them, and tell the reviewer |
+| A Google Sheet | Add its export address, ending `/export?format=xlsx`. If that's refused, download it and upload it |
+| A search tool, or an old `.xls` or `.doc` file | Get the file for each person from the search. Save old files as `.xlsx`, `.docx` or PDF, then upload |
 
-Report what you found that isn't in the database, with links and dates, and ask which to import if there is more than one. If a site blocks you, say so and ask for the file. Don't look for a copy elsewhere.
+If a site asks you to prove you are human, or refuses you in a browser too, stop and ask the person for the file.
 
-**Amendments** change individual entries in a register that's already published. Don't import one as if it were a full register: every other person would be listed as missing. Show the person the changes and agree how to handle them.
+If there are several versions of the same register, use the one the council treats as the register. If they're equal, prefer the one with real text over a scan.
 
-## 3. Extract
+If your first choice reads badly, or `check_draft` finds a lot of `missing` or `scattered` wording, try another way instead of patching items one at a time.
 
-Download the PDF to `tmp/<year>-<slug>.pdf`. Then:
+## 3. Start the draft and read
 
-```bash
-KEEP=true bin/rails "import:serialize[tmp/<year>-<slug>.pdf,tmp/<year>-<slug>.jsonl]"
-```
+`create_draft`, then `add_document` for each source. `as_at` is the date the information is current to: the end of the period, or the date of an update. A web page often gives a date for each person: use the latest one, and mention it if they differ.
 
-This calls a paid model once per person, about 120 calls for Parliament. Say so before starting. If some people fail, run the same command again: only the failures are retried.
+ORPI keeps a copy of each source, because councils replace their pages. Upload files to `upload_url`, always giving the `url` they came from. Don't look for a copy on another site.
 
-If there are no API keys, or the council publishes a web page rather than a PDF, write the JSONL yourself, one person per line:
+Go through the whole document before saving anything, so that you understand its layout first.
 
-```json
-{"name":"Jane Smith","party":"","electorate":"Eastern Ward","sections":[{"key":"real_property","items":["Family home, Karori"]}],"source_page_numbers":[4]}
-```
+**Work out what the headings or numbers mean.** Councils number their sections differently, so a "6" in one register isn't a "6" in another. The key is usually on the first pages. What councillors declare is set by sections 54E and 54F of the Act, and `list_jurisdictions` shows which clause goes with each category. Go by the meaning of a heading, not its number.
 
-Section keys are in `db/seeds/interest_categories.yml`. Use `trusts`, not `beneficial_interests_in_and_trusteeships_of_trusts`, which is a duplicate. Never map by the printed section number: councils number their sections differently.
+Things that go wrong:
 
-## 4. Check against the source
+- **Wide tables.** Text from neighbouring columns can run together. Read down each column.
+- **People who weren't elected.** Some registers also cover executives and appointed members. Leave them out unless they're community board members or someone asked for them, and tell the reviewer.
+- **A partner's interests.** Some councils list these separately. Leave them out unless the register gives them as the member's own, and tell the reviewer.
+- **Entries that cross a page.** Give each interest its own page with `{ "text": ..., "pages": [...] }`.
+- **Combined headings,** such as "Directorships and employment". Choose by what each item says. If that isn't clear, use the first category in the heading and tell the reviewer.
+- **Several interests in one cell.** Bullets, semicolons or line breaks usually mean separate interests. A description after a dash belongs with its interest.
+- **"N/A" and "Nil"** aren't interests. Still include the person, with no sections.
 
-```bash
-bin/rails "import:check[tmp/<year>-<slug>.jsonl,tmp/<year>-<slug>.pdf]"
-```
+Page numbers are the PDF's own, starting at 1, not the ones printed on the page. For a spreadsheet, give the sheet's number instead. Web pages, Word and CSV files don't need one.
 
-Look at the PDF for every finding, and fix the JSONL where it's wrong:
+## 4. Save and check
 
-- **Headings with no entry:** a person was skipped. Add them.
-- **Names not found:** usually a wrong or tidied name.
-- **Wording not found:** the model may have reworded or invented it. It can also be a false alarm, where an item runs across a page break or a column.
+`save_entries` in batches of 10 to 20, then `check_draft`.
 
-Then read three entries in full against the PDF, including the longest one. The check can't tell that an item is under the wrong person or category.
+- **`fix_these`:** fix them all.
+- **`missing`:** a word isn't there. Usually the page is wrong or the wording changed. Look again and correct it.
+- **`scattered`:** the words are there but not together. Common in tables. Check that you haven't joined two interests.
+- **`unreadable`:** a scan. Compare each one with the image yourself, and tell the reviewer it couldn't be checked automatically.
 
-A scanned PDF has no text to check against. Compare every entry by eye, and tell the person the automatic check didn't run.
+Then check what the server can't: compare the number of people with the document, and read three people in full against the source, including the longest entry. Make sure each interest is under the right person and category.
 
-## 5. Plan
+Look twice if many people are missing compared with last time, or almost everything changed. After an election, that's normal.
 
-```bash
-export JSONL_FILE=tmp/<year>-<slug>.jsonl SOURCE_YEAR=<year> JURISDICTION=<slug> ROLE=<member or councillor>
-export SOURCE_NAME="<year> Register of Pecuniary and Other Specified Interests"
-export SOURCE_URL=<link to the PDF or page>
-REPORT=tmp/<year>-<slug>-plan.md bin/rails import:plan
-```
+## 5. Hand over
 
-For a council, put its name in `SOURCE_NAME`, as source names are unique. If the register is already in the database, reuse its exact name.
+`save_notes` with the address, how you read it, and anything unusual about the layout. Notes are about documents, never about people.
 
-The plan changes nothing. Work through its problems:
+Then give the person:
 
-- **"could be #12 Jane Smith (Wellington City Council)":** the name is already used elsewhere. Look for evidence that it's the same person, such as a news story about a councillor becoming an MP. Tell the person what you found and **let them decide**. Never link two people on the name alone: it would publish one person's interests as another's. Record answers in `tmp/decisions.json` as `{ "Jane Smith": 12 }` or `{ "Jane Smith": "new" }`, and set `DECISIONS=tmp/decisions.json`.
-- **Unknown category:** fix the section key in the JSONL.
-- **Same person twice:** the extraction split an entry over two pages. Join them.
+- the review link
+- how many people and interests there are, and what changed
+- anything you were unsure of, with names and pages
+- names that need their decision, with any evidence you found. Don't recommend linking on the name alone.
 
-Things that look wrong even without a problem: far more or fewer people than last time, someone with no interests, a new person whose name nearly matches a missing one, or nearly every interest changed.
-
-## 6. Ask for approval
-
-Give the person:
-
-- the summary counts
-- new people, missing people and changed details
-- anything the check found that you judged a false alarm, and why
-- the path to the full plan
-
-Then ask whether to import it, naming the register and the database. Stop there until they answer.
-
-"Gone" means only that an interest isn't in this register. It might have been reworded or no longer need declaring. Don't describe it as hidden or removed.
-
-## 7. Import and confirm
-
-```bash
-bin/rails import:json
-bin/rails import:plan
-```
-
-The second plan should list 0 interests to create. Open one new person and one changed person in the app and check them against the PDF. For new people, offer `bin/rails "political_entities:fetch_images[<slug>]"`, and check each photo is the right person, as it searches by name.
-
-Finish with what was imported, anything skipped, and what you couldn't check.
+A missing interest might have been reworded, or might no longer need declaring. Don't describe it as hidden or removed.

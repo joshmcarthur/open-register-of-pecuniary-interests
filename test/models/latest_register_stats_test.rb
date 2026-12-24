@@ -13,7 +13,7 @@ class LatestRegisterStatsTest < ActiveSupport::TestCase
   end
 
   test "homepage shows the latest registers and the total for all years" do
-    stats = HomepageStats.send(:new)
+    stats = HomepageStats.new
 
     assert_equal 3, stats.declared_interests_count
     assert_equal 6, stats.all_years_interests_count
@@ -21,7 +21,7 @@ class LatestRegisterStatsTest < ActiveSupport::TestCase
   end
 
   test "homepage leaves out MPs who are only in an older register" do
-    stats = HomepageStats.send(:new)
+    stats = HomepageStats.new
 
     assert_equal 1, stats.mps_count
     assert_equal 2, stats.councillors_count
@@ -30,7 +30,7 @@ class LatestRegisterStatsTest < ActiveSupport::TestCase
   test "an MP with nothing to declare still counts" do
     PoliticalEntityJurisdiction.create!(political_entity: PoliticalEntity.create!(name: "New Member"), jurisdiction: jurisdictions(:nz_parliament), role: "member")
 
-    assert_equal 2, HomepageStats.send(:new).mps_count
+    assert_equal 2, HomepageStats.new.mps_count
   end
 
   test "comparison uses the latest registers and keeps totals for all years" do
@@ -49,7 +49,7 @@ class LatestRegisterStatsTest < ActiveSupport::TestCase
     @register.interests.destroy_all
 
     assert_not ComparisonStats.new.multiple_registers?
-    assert_not HomepageStats.send(:new).multiple_registers?
+    assert_not HomepageStats.new.multiple_registers?
   end
 
   private

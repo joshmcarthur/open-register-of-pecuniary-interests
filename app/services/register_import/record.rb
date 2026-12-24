@@ -7,7 +7,10 @@ module RegisterImport
   class Record
     attr_reader :data, :declarations, :problems
 
-    Declaration = Struct.new(:category, :description) do
+    # How registers say "nothing to declare". Never an interest.
+    NOTHING = /\A(?:n\/?a|nil|none|not applicable|nothing to declare|no interests?|[-–—])[.\s]*\z/i
+
+    Declaration = Struct.new(:category, :description, :pages) do
       # Compared by label, as two categories share the trusts label.
       def comparison_key
         [ CategoryResolver.label_key(category.label), Record.text_key(description) ]
@@ -29,14 +32,14 @@ module RegisterImport
     def party = data["party"].to_s.squish.presence
     def electorate = data["electorate"].to_s.squish.presence
     def role = data["role"].to_s.squish.presence
-    def source_file = data["source_file"].presence
-    def source_page_numbers = Array(data["source_page_numbers"])
+    def source_file = (data["source_file"] || data["file"]).presence
+    def source_page_numbers = Array(data["source_page_numbers"] || data["pages"])
 
     private
 
     def build_declarations(resolver)
       sections.flat_map do |section|
-        items = Array(section["items"]).map { |item| item.to_s.squish }.reject(&:blank?)
+        items = Array(section["items"]).map { |item| item_and_pages(item) }.reject { |text, _pages| text.blank? || text.match?(NOTHING) }
         next [] if items.empty?
 
         category = resolver.resolve(key: section["key"], label: section["label"])
@@ -46,8 +49,16 @@ module RegisterImport
           next []
         end
 
-        items.map { |item| Declaration.new(category, item) }
+        items.map { |text, pages| Declaration.new(category, text, pages) }
       end.uniq(&:comparison_key)
+    end
+
+    # An item is its wording, or { "text": "...", "pages": [ 4 ] } when one
+    # person's entry covers several pages.
+    def item_and_pages(item)
+      return [ item.to_s.squish, source_page_numbers ] unless item.is_a?(Hash)
+
+      [ item["text"].to_s.squish, item["pages"].present? ? Array(item["pages"]) : source_page_numbers ]
     end
 
     def sections

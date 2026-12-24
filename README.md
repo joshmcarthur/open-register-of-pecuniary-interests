@@ -86,9 +86,31 @@ RubyLLM initializer (`config/initializers/ruby_llm.rb`) requires:
 - `Interest` — individual interest records, linked to `PoliticalEntityJurisdiction` and `InterestCategory`, includes `source_page_numbers` and `source`.
 - `Source` — describes the register/year.
 
-## Importing data
+## Keeping registers up to date
 
-With Claude Code, ask it to update the register: `.claude/skills/update-register` walks through all of this.
+An agent prepares each register as a draft over MCP, and a person reviews and publishes it. The skill in `.claude/skills/update-register` explains the job to the agent.
+
+1. Set `ORPI_MCP_TOKEN` (`openssl rand -hex 32`) and `ORPI_REVIEW_PASSWORD` (12 characters or more) on the server. Each part stays switched off until its variable is set.
+2. Connect Claude Code:
+
+```bash
+claude mcp add --transport http orpi https://<host>/mcp --header "Authorization: Bearer <token>"
+```
+
+3. Ask it to update a council's register.
+4. Review the draft at `/register-drafts`. The user name is `reviewer`.
+
+What the server enforces:
+
+- Every interest needs a source, and the page or sheet it is on. Sources can be PDFs, web pages, spreadsheets or Word files. A copy is stored, and its text is searched for the interest's exact wording.
+- The agent can't publish, or decide that two people with the same name are the same person.
+- An updated register for the same year replaces the earlier version, but only for the people in it. Earlier years stay as they were.
+
+Reading sources needs poppler (`brew install poppler`) and `unzip`. Both are in the Docker image.
+
+The rake tasks below do the same job from a JSONL file, without a review page.
+
+## Importing data
 
 1. Extract a source PDF into JSONL (`import:serialize`). This calls the model once per person.
 

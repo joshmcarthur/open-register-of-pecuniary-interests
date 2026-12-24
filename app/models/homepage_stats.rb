@@ -1,6 +1,4 @@
 class HomepageStats
-  include Singleton
-
   attr_reader :mps_count, :councillors_count, :declared_interests_count, :all_years_interests_count, :latest_data_year
 
   def initialize
@@ -11,8 +9,13 @@ class HomepageStats
     @latest_data_year = calculate_latest_data_year
   end
 
+  # Worked out again whenever a register has been imported or published
   def self.instance
-    super
+    version = [ Source.count, Source.maximum(:updated_at) ]
+    return @instance if @instance && @version == version
+
+    @version = version
+    @instance = new
   end
 
   def multiple_registers?

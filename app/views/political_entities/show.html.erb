@@ -199,8 +199,8 @@
                              <% if interest.source.year.present? && interest.source.name.exclude?(interest.source.year.to_s) %>
                               (<%= interest.source.year %>)
                             <% end %>
-                            <% if interest.source_page_numbers&.any? %>
-                              (page <%= interest.source_page_numbers.to_sentence %>)
+                            <% if (place = source_place(interest.source.metadata&.dig("kind"), interest.source_page_numbers)) %>
+                              (<%= place %>)
                             <% end %>
                           </span>
                           </li>
@@ -224,8 +224,8 @@
                         <% if interest.source.year.present? && interest.source.name.exclude?(interest.source.year.to_s) %>
                           (<%= interest.source.year %>)
                         <% end %>
-                        <% if interest.source_page_numbers&.any? %>
-                          (page <%= interest.source_page_numbers.to_sentence %>)
+                        <% if (place = source_place(interest.source.metadata&.dig("kind"), interest.source_page_numbers)) %>
+                          (<%= place %>)
                         <% end %>
                       </div>
                       <% if interest.metadata.present? && interest.metadata.any? %>
