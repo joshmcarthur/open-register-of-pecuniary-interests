@@ -1,6 +1,6 @@
 class RegisterDraftsController < ApplicationController
   skip_before_action :set_default_cache_headers
-  before_action :require_reviewer, :set_no_cache_headers
+  before_action :require_reviewer, :no_store
   before_action :set_draft, except: :index
 
   def index
