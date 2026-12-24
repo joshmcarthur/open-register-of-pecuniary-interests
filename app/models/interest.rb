@@ -13,6 +13,17 @@ class Interest < ApplicationRecord
   after_update_commit :update_in_search_index
   after_destroy_commit :remove_from_search_index
 
+  # Interests in the newest register for their own jurisdiction. Registers come
+  # out at different times, so Parliament can be a year ahead of a council.
+  scope :latest_register, -> do
+    newest = unscoped.joins(:source, :political_entity_jurisdiction)
+      .group("political_entity_jurisdictions.jurisdiction_id")
+      .select("political_entity_jurisdictions.jurisdiction_id, MAX(sources.year)")
+
+    joins(:source, :political_entity_jurisdiction)
+      .where("(political_entity_jurisdictions.jurisdiction_id, sources.year) IN (#{newest.to_sql})")
+  end
+
   scope :search, ->(query) do
     # Escape double quotes by doubling them, then wrap in double quotes
     # This treats the entire string as a literal phrase
