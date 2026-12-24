@@ -1,0 +1,117 @@
+<%= render "application/navbar" %>
+
+<% badges = { exact: "badge-success", scattered: "badge-warning", missing: "badge-error", unreadable: "badge-warning" } %>
+<% meanings = { exact: "Found in the source", scattered: "Words found, but not together", missing: "Not found there", unreadable: "Scan: check by eye" } %>
+<% problems = @plan ? @evidence.problems + @plan.problems - @plan.undecided.pluck(:problem) : [] %>
+
+<div class="container mx-auto px-4 py-8 max-w-4xl space-y-8">
+  <header>
+    <p class="text-sm"><%= link_to "All drafts", register_drafts_path, class: "link" %></p>
+    <h1 class="text-3xl font-bold"><%= @draft.source_name %></h1>
+    <p class="text-base-content/70">
+      <%= @draft.jurisdiction.name %>. <%= @draft.status.humanize %>.
+      <% if @draft.page_url.to_s.start_with?("https://", "http://") %>
+        <%= link_to "Where it was found", @draft.page_url, class: "link", rel: "noopener noreferrer", target: "_blank" %>
+      <% end %>
+    </p>
+  </header>
+
+  <% if notice %><div class="alert alert-info" role="status"><%= notice %></div><% end %>
+  <% if alert %><div class="alert alert-error" role="alert"><%= alert %></div><% end %>
+  <% if @draft.last_error.present? %>
+    <div class="alert alert-error" role="alert">Publishing failed, and nothing was changed: <%= @draft.last_error %></div>
+  <% end %>
+
+  <% if @plan %>
+    <section>
+      <h2 class="text-xl font-bold mb-2">What will change</h2>
+      <ul class="list-disc ml-6">
+        <li><%= pluralize(@plan.entries.size, "person") %>, of whom <%= @plan.summary[:new_people] %> are new</li>
+        <li><%= pluralize(@plan.summary[:interests_to_create], "interest") %> to add</li>
+        <% removals = @plan.entries.sum { |entry| entry.to_remove.size } %>
+        <% if removals.positive? %>
+          <li><%= pluralize(removals, "interest") %> already published for <%= @draft.as_at.year %> to remove, because this is a newer version</li>
+        <% end %>
+        <% @evidence.counts.each do |result, count| %>
+          <li><%= meanings[result] %>: <%= count %></li>
+        <% end %>
+        <% if @plan.missing.any? %>
+          <li>In the previous register but not this one: <%= @plan.missing.map(&:name).to_sentence %></li>
+        <% end %>
+      </ul>
+    </section>
+
+    <% if problems.any? %>
+      <section class="alert alert-error block" role="alert">
+        <h2 class="font-bold">Problems to fix first</h2>
+        <ul class="list-disc ml-6"><% problems.each do |problem| %><li><%= problem %></li><% end %></ul>
+      </section>
+    <% end %>
+
+    <% if @plan.undecided.any? %>
+      <section>
+        <h2 class="text-xl font-bold mb-2">Is this the same person?</h2>
+        <p class="mb-3">These names are already used elsewhere. Linking the wrong person would publish one person's interests as another's.</p>
+        <%= form_with url: register_draft_path(@draft), method: :patch, class: "space-y-4" do |form| %>
+          <% @plan.undecided.each do |person| %>
+            <fieldset class="border border-base-300 rounded-lg p-4">
+              <legend class="font-semibold px-1"><%= person[:name] %></legend>
+              <% person[:candidates].each do |candidate| %>
+                <label class="block"><%= radio_button_tag "decisions[#{person[:name]}]", candidate[:id], false, class: "radio radio-sm" %> The <%= candidate[:name] %> from <%= candidate[:places] %></label>
+              <% end %>
+              <label class="block"><%= radio_button_tag "decisions[#{person[:name]}]", "new", false, class: "radio radio-sm" %> Someone else</label>
+            </fieldset>
+          <% end %>
+          <%= form.submit "Save answers", class: "btn btn-primary" %>
+        <% end %>
+      </section>
+    <% end %>
+  <% end %>
+
+  <section>
+    <h2 class="text-xl font-bold mb-2">Saved sources</h2>
+    <ul class="list-disc ml-6">
+      <% @documents.each_value do |document| %>
+        <li><%= link_to document.label, rails_blob_path(document.file, disposition: "attachment"), class: "link" %> (<%= document.kind.humanize(capitalize: false) %>)</li>
+      <% end %>
+    </ul>
+  </section>
+
+  <section>
+    <h2 class="text-xl font-bold mb-2">Interests</h2>
+    <% @evidence.findings.group_by(&:person).each do |person, findings| %>
+      <details class="border-b border-base-300 py-2" <%= "open" if findings.any? { |finding| finding.result != :exact } %>>
+        <summary class="cursor-pointer font-semibold"><%= person %> (<%= findings.size %>)</summary>
+        <ul class="mt-2 space-y-2">
+          <% findings.each do |finding| %>
+            <li>
+              <span class="block text-xs text-base-content/70"><%= finding.category %></span>
+              <%= finding.description %>
+              <% if (document = @documents[finding.file]) %>
+                <%= link_to source_place(document.kind, finding.pages) || "source", source_href(file: document.file, kind: document.kind, url: document.url, numbers: finding.pages, wording: finding.description), class: "link text-sm", target: "_blank", rel: "noopener" %>
+              <% end %>
+              <span class="badge badge-sm <%= badges[finding.result] %>"><%= meanings[finding.result] %></span>
+            </li>
+          <% end %>
+        </ul>
+      </details>
+    <% end %>
+  </section>
+
+  <% nothing = @draft.records.select { |record| record.declarations.empty? } %>
+  <% if nothing.any? %>
+    <section>
+      <h2 class="text-xl font-bold mb-2">No interests</h2>
+      <p><%= nothing.map { |record| [ record.name, source_place(@documents[record.source_file]&.kind, record.source_page_numbers)&.then { |place| "(#{place})" } ].compact.join(" ") }.to_sentence %></p>
+    </section>
+  <% end %>
+
+  <% if @plan %>
+    <section class="flex flex-wrap gap-3">
+      <% if problems.empty? && @plan.ready? %>
+        <%= button_to "Publish", publish_register_draft_path(@draft), params: { digest: @draft.digest }, class: "btn btn-primary", form: { data: { turbo_confirm: "Publish this register? It will be public straight away." } } %>
+      <% end %>
+      <%= button_to "Discard", discard_register_draft_path(@draft), class: "btn btn-outline", form: { data: { turbo_confirm: "Discard this draft?" } } %>
+    </section>
+  <% end %>
+</div>

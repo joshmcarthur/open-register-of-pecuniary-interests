@@ -1,0 +1,23 @@
+<%= render "application/navbar" %>
+
+<div class="container mx-auto px-4 py-8 max-w-4xl">
+  <h1 class="text-3xl font-bold mb-6">Draft registers</h1>
+
+  <% if @drafts.empty? %>
+    <p>No drafts yet.</p>
+  <% end %>
+
+  <ul class="space-y-3">
+    <% @drafts.each do |draft| %>
+      <li class="card bg-base-100 border border-base-300">
+        <div class="card-body p-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <%= link_to draft.source_name, register_draft_path(draft), class: "link font-semibold" %>
+            <span class="badge badge-outline"><%= draft.status.humanize %></span>
+          </div>
+          <p class="text-sm text-base-content/70"><%= draft.jurisdiction.name %>, <%= pluralize(draft.entries.size, "person") %></p>
+        </div>
+      </li>
+    <% end %>
+  </ul>
+</div>

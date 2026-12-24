@@ -14,7 +14,7 @@ class ApplicationController < ActionController::Base
   def set_long_cache_headers(duration = 1.day)
     expires_in duration, public: true
     # Add ETag and Last-Modified headers for better cache validation
-    fresh_when(etag: cache_key_for_current_data, last_modified: last_modified_time)
+    fresh_when(etag: [ cache_key_for_current_data, last_modified_time ], last_modified: last_modified_time)
   end
 
   def set_short_cache_headers(duration = 5.minutes)
@@ -37,7 +37,7 @@ class ApplicationController < ActionController::Base
   # Helper method to get last modified time
   def last_modified_time
     # This can be overridden in individual controllers
-    # For now, use a fixed time since data is read-only
-    Time.zone.parse(ENV.fetch("DATA_LAST_MODIFIED_AT", "2025-01-01 00:00:00 UTC"))
+    # Data only changes when a register is imported or published
+    [ Time.zone.parse(ENV.fetch("DATA_LAST_MODIFIED_AT", "2025-01-01 00:00:00 UTC")), Source.maximum(:updated_at) ].compact.max
   end
 end

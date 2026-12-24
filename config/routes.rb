@@ -17,6 +17,15 @@ Rails.application.routes.draw do
   resources :comparison, only: [ :index ]
 
 
+  # Draft registers: prepared by an agent over MCP, published by a person
+  post "mcp" => "mcp#create"
+  match "mcp" => "mcp#unsupported", via: [ :get, :delete ]
+  post "mcp/drafts/:draft_id/documents" => "mcp_documents#create", as: :mcp_draft_documents
+  resources :register_drafts, only: [ :index, :show, :update ], path: "register-drafts" do
+    post :publish, on: :member
+    post :discard, on: :member
+  end
+
   # Defines the root path route ("/")
   root "home#show"
 end

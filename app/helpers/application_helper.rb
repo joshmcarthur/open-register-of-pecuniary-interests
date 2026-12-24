@@ -1,4 +1,20 @@
 module ApplicationHelper
+  # "page 4", "sheet 2", or nil for a web page, which has no parts
+  def source_place(kind, numbers)
+    part = kind.present? ? RegisterImport::DocumentReader::KINDS.dig(kind, :part) : "page"
+    "#{part.pluralize(numbers.size)} #{numbers.to_sentence}" if part && numbers.present?
+  end
+
+  # Opens a PDF at the page. For a web page, opens the live page and highlights
+  # the wording, where the browser supports it.
+  def source_href(file:, kind:, url:, numbers:, wording:)
+    if kind == "web_page" && url.to_s.start_with?("https://")
+      "#{url.split("#").first}#:~:text=#{ERB::Util.url_encode(wording.truncate_words(8, omission: "")).gsub("-", "%2D")}"
+    elsif file&.attached?
+      rails_blob_path(file, disposition: "inline", anchor: ("page=#{numbers.first}" if source_place(kind, numbers)))
+    end
+  end
+
   def filter_badge_class(filter_type)
     case filter_type
     when :jurisdiction
