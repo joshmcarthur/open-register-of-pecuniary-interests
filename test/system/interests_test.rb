@@ -175,6 +175,8 @@ class InterestsTest < ApplicationSystemTestCase
     # Apply a filter first
     select "Labour", from: "party"
     click_button "Apply Filters"
+    # Wait for the filtered page, or the search is typed into the page it replaces
+    assert_selector ".badge", text: /Party.*Labour/
 
     # Then search
     fill_in "q", with: "Smith"
