@@ -13,8 +13,8 @@ ORPI is a Ruby on Rails 8 application that ingests the Register of Pecuniary and
 
 ## Tech stack
 
-- Ruby 3.4.x (Dockerfile uses `ARG RUBY_VERSION=3.4.3`)
-- Rails 8.0.x (`~> 8.0.2.1`)
+- Ruby 4.0.x (Dockerfile uses `ARG RUBY_VERSION=4.0.10`)
+- Rails 8.1.x (`~> 8.1.4`)
 - SQLite (application and vector extensions via `sqlite3` and `sqlite-vec`)
 - Tailwind CSS (via `tailwindcss-rails` and `cssbundling-rails`)
 - Turbo/Stimulus (Hotwire)
@@ -26,7 +26,7 @@ ORPI is a Ruby on Rails 8 application that ingests the Register of Pecuniary and
 
 1. Prerequisites
 
-   - Ruby 3.4.x and Bundler, Node.js (to build JS/CSS), SQLite installed locally
+   - Ruby 4.0.x and Bundler, Node.js (to build JS/CSS), SQLite installed locally
    - Or use Docker for production-like builds
    - Environment variables for RubyLLM if you intend to run PDF serialization: `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`
 

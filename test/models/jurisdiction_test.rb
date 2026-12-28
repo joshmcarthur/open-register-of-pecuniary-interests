@@ -37,9 +37,10 @@ class JurisdictionTest < ActiveSupport::TestCase
   end
 
   test "should reject invalid jurisdiction types" do
-    assert_raises ArgumentError, /'invalid_type' is not a valid jurisdiction type/ do
+    error = assert_raises ArgumentError do
       @jurisdiction.jurisdiction_type = "invalid_type"
     end
+    assert_match "'invalid_type' is not a valid jurisdiction_type", error.message
   end
 
   test "should have many political entity jurisdictions" do
