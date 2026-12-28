@@ -78,7 +78,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_28_000000) do
     t.text "description"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
-    t.index ["name"], name: "index_political_entities_on_name", unique: true
+    t.index ["name"], name: "index_political_entities_on_name"
   end
 
   create_table "political_entity_jurisdictions", force: :cascade do |t|

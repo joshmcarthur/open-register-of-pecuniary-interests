@@ -15,10 +15,8 @@ class PoliticalEntityTest < ActiveSupport::TestCase
     assert_includes @political_entity.errors[:name], "can't be blank"
   end
 
-  test "name should be unique" do
-    duplicate_entity = @political_entity.dup
-    assert_not duplicate_entity.valid?
-    assert_includes duplicate_entity.errors[:name], "has already been taken"
+  test "two people can share a name" do
+    assert @political_entity.dup.save
   end
 
   test "should have many political entity jurisdictions" do

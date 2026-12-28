@@ -1,137 +1,68 @@
+require "open3"
+
 namespace :import do
-  desc "Import political entities and interests from JSONL file. Creates individual sources with file attachments when source_file exists, or falls back to a single source."
-  task :json, [ :file, :source_name, :source_year, :jurisdiction, :role ] => :environment do |t, args|
-    file_path = Rails.root.join(args[:file] || ENV["JSONL_FILE"])
-    source_name = args[:source_name] || ENV["SOURCE_NAME"] || (raise ArgumentError.new("SOURCE_NAME is required"))
-    source_year = args[:source_year] || ENV["SOURCE_YEAR"] || (raise ArgumentError.new("SOURCE_YEAR is required"))
-    jurisdiction_id = args[:jurisdiction] || ENV["JURISDICTION"] || raise(ArgumentError.new("JURISDICTION is required"))
-    role = args[:role] || ENV["ROLE"] || raise(ArgumentError.new("ROLE is required"))
+  arguments = [ :file, :source_name, :source_year, :jurisdiction, :role ]
 
-    unless File.exist?(file_path)
-      puts "Error: File #{file_path} not found"
-      exit 1
+  build_register_plan = lambda do |args|
+    setting = lambda do |name, env|
+      args[name].presence || ENV[env].presence || abort("#{env} is required")
     end
 
-    puts "Starting import from #{file_path}..."
+    file = Rails.root.join(setting.call(:file, "JSONL_FILE"))
+    abort("File not found: #{file}") unless file.exist?
 
-    jurisdiction = Jurisdiction.find_by(id: jurisdiction_id) || Jurisdiction.find_by!(slug: jurisdiction_id)
+    jurisdiction = setting.call(:jurisdiction, "JURISDICTION")
+    decisions = ENV["DECISIONS"].present? ? JSON.parse(Rails.root.join(ENV["DECISIONS"]).read) : {}
 
-    # Get all interest categories for quick lookup
-    interest_categories = InterestCategory.all.index_by(&:key)
+    RegisterImport::Plan.new(
+      lines: file.readlines,
+      jurisdiction: Jurisdiction.find_by(slug: jurisdiction) || Jurisdiction.find(jurisdiction),
+      source_name: setting.call(:source_name, "SOURCE_NAME"),
+      source_year: setting.call(:source_year, "SOURCE_YEAR"),
+      source_url: ENV["SOURCE_URL"],
+      role: setting.call(:role, "ROLE"),
+      decisions: decisions,
+      files_roots: [ Rails.root.join("tmp"), Rails.root ]
+    )
+  end
 
-    imported_entities = 0
-    imported_jurisdictions = 0
-    imported_interests = 0
-    imported_sources = 0
-    skipped_entities = 0
-    skipped_jurisdictions = 0
-    skipped_interests = 0
+  desc "Show what importing a JSONL file would change, without changing anything. Set REPORT to also save it"
+  task :plan, arguments => :environment do |_task, args|
+    plan = build_register_plan.call(args)
+    markdown = RegisterImport::Report.new(plan).to_markdown
+    puts markdown
+    Rails.root.join(ENV["REPORT"]).write(markdown) if ENV["REPORT"].present?
+    exit 1 unless plan.ready?
+  end
 
-    # Read and parse the JSONL file
-    File.foreach(file_path) do |line|
-      next if line.strip.empty?
+  desc "Import people and interests from a JSONL file. Changes nothing if there is any problem"
+  task :json, arguments => :environment do |_task, args|
+    plan = build_register_plan.call(args)
+    abort(RegisterImport::Report.new(plan).to_markdown) unless plan.ready?
 
-      begin
-        # Parse the JSON line
-        data = JSON.parse(line.strip)
+    plan.apply!.each { |label, count| puts "#{label.to_s.humanize}: #{count}" }
+  end
 
-        # Extract political entity information
-        entity_name = data["name"]
-        party = data["party"]
-        electorate = data["electorate"]
-        entity_role = data["role"] || role
-        source_file = data["source_file"] ? Rails.root.join("tmp", data["source_file"]) : nil
-        next unless entity_name.present?
+  desc "Check a JSONL file against the text of its source PDF (needs pdftotext)"
+  task :check, [ :file, :pdf_file ] => :environment do |_task, args|
+    abort("Usage: rake import:check[file.jsonl,source.pdf]") unless args[:file] && args[:pdf_file]
 
-        source = if source_file&.exist?
-          Source.where(name: "#{source_name} - #{entity_name}", year: source_year).first_or_create!.tap do |s|
-            s.file.attach(
-              io: source_file.open,
-              filename: source_file.basename,
-              content_type: "application/pdf")
-          end
-        else
-          Source.where(name: source_name, year: source_year).first_or_create!
-        end
+    text, status = Open3.capture2("pdftotext", "-layout", args[:pdf_file], "-")
+    abort("pdftotext could not read #{args[:pdf_file]}") unless status.success?
+    abort("The PDF has no text layer, so it can't be checked this way") if text.strip.empty?
 
-        imported_sources += 1
+    resolver = RegisterImport::CategoryResolver.new
+    records = File.readlines(args[:file]).reject(&:blank?).map { |line| RegisterImport::Record.new(JSON.parse(line), resolver: resolver) }
+    check = RegisterImport::SourceCheck.new(text: text, records: records)
 
-        # Create or find political entity
-        political_entity = PoliticalEntity.find_or_create_by(name: entity_name)
-
-        if political_entity.persisted? && political_entity.previously_new_record?
-          imported_entities += 1
-        else
-          skipped_entities += 1
-        end
-
-        # Create or find political entity jurisdiction
-        affiliation = party.present? ? party : nil
-
-        political_entity_jurisdiction = PoliticalEntityJurisdiction.find_or_create_by(
-          political_entity: political_entity,
-          jurisdiction: jurisdiction
-        ) do |pej|
-          pej.role = entity_role
-          pej.electorate = electorate
-          pej.affiliation = affiliation
-        end
-
-        if political_entity_jurisdiction.persisted? && political_entity_jurisdiction.previously_new_record?
-          imported_jurisdictions += 1
-        else
-          skipped_jurisdictions += 1
-        end
-
-        # Process interests from sections
-        sections = data["sections"] || {}
-
-        sections.each do |section_key, section_data|
-          interest_category = interest_categories[section_key]
-
-          unless interest_category
-            puts "Warning: Interest category '#{section_key}' not found, skipping..."
-            next
-          end
-
-          items = section_data["items"] || []
-
-          items.each do |item_description|
-            next if item_description.blank?
-
-            # Create interest record
-            interest = Interest.find_or_create_by(
-              description: item_description,
-              political_entity_jurisdiction: political_entity_jurisdiction,
-              interest_category: interest_category,
-              source_page_numbers: data["source_page_numbers"],
-              source:
-            )
-
-            if interest.persisted? && interest.previously_new_record?
-              imported_interests += 1
-            else
-              skipped_interests += 1
-            end
-          end
-        end
-
-      rescue JSON::ParserError => e
-        puts "Error parsing JSON line: #{e.message}"
-        puts "Line: #{line[0..100]}..."
-        next
-      rescue => e
-        puts "Error processing line: #{e.message}"
-        puts "Line: #{line[0..100]}..."
-        next
-      end
-    end
-
-    puts "\nImport completed!"
-    puts "Political Entities: #{imported_entities} imported, #{skipped_entities} skipped"
-    puts "Political Entity Jurisdictions: #{imported_jurisdictions} imported, #{skipped_jurisdictions} skipped"
-    puts "Interests: #{imported_interests} imported, #{skipped_interests} skipped"
-    puts "Sources created: #{imported_sources}"
-    puts "Total records processed: #{imported_entities + imported_jurisdictions + imported_interests + imported_sources}"
+    puts "#{records.size} entries, #{check.headings.size} Parliament-style headings in the PDF"
+    findings = {
+      "Headings with no entry" => check.headings_without_entry,
+      "Names not found in the PDF" => check.names_not_in_source,
+      "Wording not found in the PDF" => check.unsupported.map { |name, item| "#{name}: #{item}" },
+      "Other problems" => records.flat_map(&:problems)
+    }
+    findings.each { |heading, lines| puts "\n#{heading}:", lines.map { |line| "  - #{line}" } if lines.any? }
+    exit 1 if findings.values.any?(&:any?)
   end
 end

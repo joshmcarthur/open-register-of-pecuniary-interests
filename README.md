@@ -88,39 +88,46 @@ RubyLLM initializer (`config/initializers/ruby_llm.rb`) requires:
 
 ## Importing data
 
-There are two steps: (1) serialize PDF → JSONL with RubyLLM, then (2) import JSONL into the database.
+With Claude Code, ask it to update the register: `.claude/skills/update-register` walks through all of this.
 
-1. Serialize a source PDF into JSONL
-   Task: `import:serialize`
-
-```bash
-rake import:serialize[path/to/2025.pdf]
-```
-
-Options via env:
-
-- `KEEP=true` — keep per-individual intermediate files to skip reprocessing
-- `DELAY=0` — seconds to sleep between LLM requests
-  Outputs:
-- `2025_lookup.json` — name → page numbers map
-- `2025.jsonl` — one JSON object per individual, including sections and page numbers
-
-2. Import the JSONL into the DB
-   Task: `import:json`
+1. Extract a source PDF into JSONL (`import:serialize`). This calls the model once per person.
 
 ```bash
-rake import:json[2025.jsonl]
-# or
-JSONL_FILE=2025.jsonl rake import:json
+KEEP=true rake "import:serialize[tmp/2026.pdf]"
 ```
 
-What it does:
+- `KEEP=true` keeps finished people if some fail, so running it again only retries the failures
+- `DELAY=2` sleeps between requests, in seconds
+- Writes `2026.jsonl` (one person per line) and `2026_lookup.json` (name to page numbers)
 
-- Ensures a `Source` record: "2025 Register of Pecuniary and Other Specified Interests"
-- Ensures a `Jurisdiction`: "New Zealand Parliament"
-- Creates/links `PoliticalEntity`, `PoliticalEntityJurisdiction`
-- Creates `Interest` rows under the correct `InterestCategory`
-- Prints import counts and skips
+2. Check the JSONL against the PDF's own text (`import:check`, needs `pdftotext` from poppler). It lists wording that isn't in the PDF and people who were skipped.
+
+```bash
+rake "import:check[2026.jsonl,tmp/2026.pdf]"
+```
+
+3. See what would change (`import:plan`). This changes nothing.
+
+```bash
+export JSONL_FILE=2026.jsonl SOURCE_YEAR=2026 JURISDICTION=new-zealand-parliament ROLE=member
+export SOURCE_NAME="2026 Register of Pecuniary and Other Specified Interests"
+export SOURCE_URL=https://www.parliament.nz/...
+REPORT=tmp/2026_plan.md rake import:plan
+```
+
+4. Import it (`import:json`, same settings). It runs in one transaction, and refuses to run while the plan lists a problem. Running it twice adds nothing.
+
+```bash
+rake import:json
+```
+
+If a name is already used in another jurisdiction, the plan asks who it is. Put the answers in a JSON file and set `DECISIONS=tmp/decisions.json`:
+
+```json
+{ "Jane Smith": 12, "John Brown": "new" }
+```
+
+A number links to that `PoliticalEntity` id, and `"new"` creates a separate person with the same name.
 
 ## Enriching images
 
@@ -191,7 +198,7 @@ The container uses `/rails/bin/docker-entrypoint` to prepare the database and st
 ## Troubleshooting
 
 - "GEMINI_API_KEY/ANTHROPIC_API_KEY missing": set them in your shell or `.env` when running `import:serialize`.
-- Import category warnings: if a section key does not match an `InterestCategory.key`, the importer prints a warning and skips those items.
+- Unknown category: sections are matched on `InterestCategory` key or label. If neither matches, the import is blocked until the JSONL is fixed.
 - If images fail to fetch, the Wikimedia service may not have a suitable page; try a different name variant.
 
 # License
