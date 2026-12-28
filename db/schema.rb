@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_24_000000) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_28_000000) do
   create_table "active_storage_attachments", force: :cascade do |t|
     t.string "name", null: false
     t.string "record_type", null: false
@@ -37,13 +37,6 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_24_000000) do
     t.bigint "blob_id", null: false
     t.string "variation_digest", null: false
     t.index ["blob_id", "variation_digest"], name: "index_active_storage_variant_records_uniqueness", unique: true
-  end
-
-  create_table "chats", force: :cascade do |t|
-    t.integer "model_id"
-    t.datetime "created_at", null: false
-    t.datetime "updated_at", null: false
-    t.index ["model_id"], name: "index_chats_on_model_id"
   end
 
   create_table "interest_categories", force: :cascade do |t|
@@ -78,42 +71,6 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_24_000000) do
     t.datetime "updated_at", null: false
     t.string "slug", null: false
     t.index ["slug"], name: "index_jurisdictions_on_slug", unique: true
-  end
-
-  create_table "messages", force: :cascade do |t|
-    t.integer "chat_id", null: false
-    t.string "role", null: false
-    t.text "content"
-    t.integer "model_id"
-    t.integer "input_tokens"
-    t.integer "output_tokens"
-    t.integer "tool_call_id"
-    t.datetime "created_at", null: false
-    t.datetime "updated_at", null: false
-    t.index ["chat_id"], name: "index_messages_on_chat_id"
-    t.index ["model_id"], name: "index_messages_on_model_id"
-    t.index ["role"], name: "index_messages_on_role"
-    t.index ["tool_call_id"], name: "index_messages_on_tool_call_id"
-  end
-
-  create_table "models", force: :cascade do |t|
-    t.string "model_id", null: false
-    t.string "name", null: false
-    t.string "provider", null: false
-    t.string "family"
-    t.datetime "model_created_at"
-    t.integer "context_window"
-    t.integer "max_output_tokens"
-    t.date "knowledge_cutoff"
-    t.json "modalities", default: {}
-    t.json "capabilities", default: []
-    t.json "pricing", default: {}
-    t.json "metadata", default: {}
-    t.datetime "created_at", null: false
-    t.datetime "updated_at", null: false
-    t.index ["family"], name: "index_models_on_family"
-    t.index ["provider", "model_id"], name: "index_models_on_provider_and_model_id", unique: true
-    t.index ["provider"], name: "index_models_on_provider"
   end
 
   create_table "political_entities", force: :cascade do |t|
@@ -290,27 +247,11 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_24_000000) do
     t.index ["name"], name: "index_sources_on_name", unique: true
   end
 
-  create_table "tool_calls", force: :cascade do |t|
-    t.integer "message_id", null: false
-    t.string "tool_call_id", null: false
-    t.string "name", null: false
-    t.json "arguments", default: {}
-    t.datetime "created_at", null: false
-    t.datetime "updated_at", null: false
-    t.index ["message_id"], name: "index_tool_calls_on_message_id"
-    t.index ["name"], name: "index_tool_calls_on_name"
-    t.index ["tool_call_id"], name: "index_tool_calls_on_tool_call_id", unique: true
-  end
-
   add_foreign_key "active_storage_attachments", "active_storage_blobs", column: "blob_id"
   add_foreign_key "active_storage_variant_records", "active_storage_blobs", column: "blob_id"
-  add_foreign_key "chats", "models"
   add_foreign_key "interests", "interest_categories"
   add_foreign_key "interests", "political_entity_jurisdictions"
   add_foreign_key "interests", "sources"
-  add_foreign_key "messages", "chats"
-  add_foreign_key "messages", "models"
-  add_foreign_key "messages", "tool_calls"
   add_foreign_key "political_entity_jurisdictions", "jurisdictions"
   add_foreign_key "political_entity_jurisdictions", "political_entities"
   add_foreign_key "solid_queue_blocked_executions", "solid_queue_jobs", column: "job_id", on_delete: :cascade
@@ -319,7 +260,6 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_24_000000) do
   add_foreign_key "solid_queue_ready_executions", "solid_queue_jobs", column: "job_id", on_delete: :cascade
   add_foreign_key "solid_queue_recurring_executions", "solid_queue_jobs", column: "job_id", on_delete: :cascade
   add_foreign_key "solid_queue_scheduled_executions", "solid_queue_jobs", column: "job_id", on_delete: :cascade
-  add_foreign_key "tool_calls", "messages"
 
   # Virtual tables defined in this database.
   # Note that virtual tables may not work with other database engines. Be careful if changing database.

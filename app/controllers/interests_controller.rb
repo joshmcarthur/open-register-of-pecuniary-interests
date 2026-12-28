@@ -27,8 +27,6 @@ class InterestsController < ApplicationController
       @total_count = @filter.total_count
       @is_search_mode = false
     end
-
-    render
   end
 
   private
