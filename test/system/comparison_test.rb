@@ -112,6 +112,15 @@ class ComparisonTest < ApplicationSystemTestCase
     end
   end
 
+  test "totals for all years appear once there is a newer register" do
+    register = Source.create!(name: "Register of Pecuniary Interests 2026", year: 2026)
+    interests(:john_smith_company).dup.update!(source: register)
+    visit comparison_index_path
+
+    assert_text "6 across all years"
+    within(".card", text: "Party Statistics") { assert_text "All Years" }
+  end
+
   test "chart elements are present" do
     visit comparison_index_path
 

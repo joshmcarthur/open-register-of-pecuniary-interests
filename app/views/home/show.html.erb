@@ -118,7 +118,14 @@
       </div>
       <div class="stat-title">Declared Interests</div>
       <div class="stat-value text-secondary"><%= HomepageStats.instance.declared_interests_count %></div>
-      <div class="stat-desc">Financial disclosures</div>
+      <div class="stat-desc">
+        <% if HomepageStats.instance.multiple_registers? %>
+          In the latest registers<br>
+          <%= number_with_delimiter(HomepageStats.instance.all_years_interests_count) %> across all years
+        <% else %>
+          Financial disclosures
+        <% end %>
+      </div>
     </div>
 
     <div class="stat">

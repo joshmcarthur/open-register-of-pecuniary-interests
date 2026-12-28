@@ -14,6 +14,9 @@
         <p class="text-xl text-base-content/80 mb-8 leading-relaxed">
           Comprehensive analysis of declared financial interests across political parties and categories
         </p>
+        <% if @comparison_stats.multiple_registers? %>
+          <p class="text-base text-base-content/60 mb-8">Based on the latest register for Parliament and each council, unless marked "all years".</p>
+        <% end %>
 
         <!-- Quick Stats in Hero -->
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3 max-w-6xl mx-auto">
@@ -31,6 +34,9 @@
             </div>
             <div class="stat-title text-xs">Total Interests</div>
             <div class="stat-value text-base text-secondary"><%= @stats[:total_interests] %></div>
+            <% if @comparison_stats.multiple_registers? %>
+              <div class="stat-desc text-xs"><%= number_with_delimiter(@stats[:all_years_interests]) %> across all years</div>
+            <% end %>
           </div>
 
           <div class="stat bg-base-100/80 backdrop-blur-sm shadow-lg rounded-xl border border-base-300 p-4">
@@ -120,6 +126,9 @@
               <th>Rank</th>
               <th>Name</th>
               <th>Interest Count</th>
+              <% if @comparison_stats.multiple_registers? %>
+                <th>All Years</th>
+              <% end %>
               <th>Actions</th>
             </tr>
           </thead>
@@ -135,6 +144,9 @@
                 <td>
                   <div class="badge badge-secondary badge-lg"><%= entity[:interest_count] %></div>
                 </td>
+                <% if @comparison_stats.multiple_registers? %>
+                  <td><%= entity[:all_years_count] %></td>
+                <% end %>
                 <td>
                   <%= link_to "View Details",
                       political_entity_path(entity[:id]),
@@ -162,6 +174,9 @@
               <th>Party</th>
               <th>Members</th>
               <th>Total Interests</th>
+              <% if @comparison_stats.multiple_registers? %>
+                <th>All Years</th>
+              <% end %>
               <th>Average per Member</th>
             </tr>
           </thead>
@@ -178,6 +193,9 @@
                 <td>
                   <div class="badge badge-secondary"><%= party[:interest_count] %></div>
                 </td>
+                <% if @comparison_stats.multiple_registers? %>
+                  <td><%= party[:all_years_count] %></td>
+                <% end %>
                 <td>
                   <div class="badge badge-accent"><%= party[:average_interests] %></div>
                 </td>
